@@ -6,24 +6,9 @@
 
 English | [中文](README_ZH.md)
 
-A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin that imports Codex CLI/Desktop conversations into DSH as sessions `dsh-tui` can list, resume, and continue. Codex and DSH store conversations in unrelated formats, so neither tool can read the other's history.
+Resume a Codex CLI or desktop conversation in [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). The plugin creates a DSH session from the current Codex context window. It can import plaintext summaries when present. It cannot recover encrypted reasoning.
 
-> Codex reasoning is encrypted server-side and cannot be decrypted; only its plaintext summaries survive, and those are imported.
-
-## What it does
-
-- Groups Codex rollout segments into conversations. One conversation spans several `rollout-*.jsonl` or compressed `rollout-*.jsonl.zst` files; newer files may identify the segment with `payload.id` and the conversation root with the metadata lineage. The filename suffix is not the session id, and a paginated page names its page only in the filename — which is also accepted by `--session`.
-- Converts each conversation into a DSH session v3 log — turns, steps, messages, tool calls and results, reasoning summaries, and images.
-- Imports **Codex's current compaction window by default** rather than replaying the whole rollout — see [Why the default is not a full replay](#why-the-default-is-not-a-full-replay).
-- Bounds every single text (default 262,144 characters), keeping head and tail around an explicit marker: one oversized unit is the one shape compaction cannot repair, so it is handled at import time.
-- Recovers the model's thinking as far as it is recoverable: Codex ships reasoning as a server-keyed Fernet token, and about a third of those records also carry a plaintext `summary` that becomes a `reasoning` block.
-- Admits attached images through the DSH attachment store, so they render in the transcript and reach the model again.
-- Drops Codex's own context injection (`<recommended_plugins>`, `<environment_context>`, `<permissions instructions>`, IDE/application envelopes, `# AGENTS.md instructions`, …), while unwrapping the human section when an envelope contains `## My request for Codex:`.
-- Repairs interrupted tool rounds in both directions: a result without its call gets an explicit `codex_orphaned_tool` placeholder, and a call without a flushed result gets a deterministic error result. Both remain resumable and are counted in the report.
-- Preserves newer `local_shell_call`/`shell_call` records and correlates Codex completion events, so non-zero exits and failed MCP/patch calls remain visibly marked as tool errors.
-- Verifies every converted session with the harness's own validators plus a tool-call pairing check, and **only then** publishes it. Importer-owned two-frame sessions may be refreshed in place; continued, foreign, malformed, or symlinked sessions are left alone.
-- Writes an immutable per-run rollback manifest (plus a latest pointer), so an import can be undone safely even after a later no-op run.
-- Scans rollouts in bounded memory: inventory keeps paths and timestamps only, then conversion loads one conversation at a time. A targeted `--session` scan reads a bounded metadata prefix before deciding whether to read each body.
+You need Node.js 22.19 or later, a working `dsh-tui` profile and local Codex session files. Check which attachments and tool results you want to carry over before continuing the conversation with another provider.
 
 ## Install
 
@@ -36,6 +21,15 @@ dsh plugin --profile dsh-tui add "file:$PWD"
 pnpm's `file:` protocol copies the package into the profile rather than symlinking it, so the installed copy is independent of the clone. The CLI appends the package to `dsh.profile.bundles` because it declares `dsh.bundle.patch`; nothing else needs configuring. Remove it with `dsh plugin --profile dsh-tui remove dsh-codex-import`.
 
 Restart `dsh-tui` after installing — plugins mount at startup.
+
+## Try one conversation
+
+In `dsh-tui`, run `/import-codex --list` and copy one session ID. Replace `<id>` below. The first command checks the conversion. Run the second only after reviewing the preview.
+
+```text
+/import-codex --session <id> --dry-run
+/import-codex --session <id>
+```
 
 ## Use
 
@@ -74,6 +68,20 @@ node bin/import-codex.mjs rollback --manifest /path/to/codex-import-manifests/<r
 ```
 
 `convert` writes a directory and stops there, so the result can be inspected first. `sync` is the same pipeline aimed at a live sessions root: convert to a scratch directory, verify, then reconcile session by session. `--dry-run` uses that same scratch-and-verify path and removes the scratch tree afterward; it does not open or mutate the attachment store. Both normal CLI commands open the attachment store directly, so they import images just as `/import-codex` does. `--codex-root` is useful for an archived export, and `--dsh-home` selects a profile's attachment home; an explicit `--into` or `DSH_TUI_SESSION_ROOT` takes precedence for the live sessions root.
+
+## What it does
+
+- Groups Codex rollout segments into conversations. One conversation spans several `rollout-*.jsonl` or compressed `rollout-*.jsonl.zst` files; newer files may identify the segment with `payload.id` and the conversation root with the metadata lineage. The filename suffix is not the session id, and a paginated page names its page only in the filename — which is also accepted by `--session`.
+- Converts each conversation into a DSH session v3 log — turns, steps, messages, tool calls and results, reasoning summaries, and images.
+- Imports **Codex's current compaction window by default** rather than replaying the whole rollout — see [Why the default is not a full replay](#why-the-default-is-not-a-full-replay).
+- Bounds every single text (default 262,144 characters), keeping head and tail around an explicit marker: one oversized unit is the one shape compaction cannot repair, so it is handled at import time.
+- Admits attached images through the DSH attachment store, so they render in the transcript and reach the model again.
+- Drops Codex's own context injection (`<recommended_plugins>`, `<environment_context>`, `<permissions instructions>`, IDE/application envelopes, `# AGENTS.md instructions`, …), while unwrapping the human section when an envelope contains `## My request for Codex:`.
+- Repairs interrupted tool rounds in both directions: a result without its call gets an explicit `codex_orphaned_tool` placeholder, and a call without a flushed result gets a deterministic error result. Both remain resumable and are counted in the report.
+- Preserves newer `local_shell_call`/`shell_call` records and correlates Codex completion events, so non-zero exits and failed MCP/patch calls remain visibly marked as tool errors.
+- Verifies every converted session with the harness's own validators plus a tool-call pairing check, and **only then** publishes it. Importer-owned two-frame sessions may be refreshed in place; continued, foreign, malformed, or symlinked sessions are left alone.
+- Writes an immutable per-run rollback manifest (plus a latest pointer), so an import can be undone safely even after a later no-op run.
+- Scans rollouts in bounded memory: inventory keeps paths and timestamps only, then conversion loads one conversation at a time. A targeted `--session` scan reads a bounded metadata prefix before deciding whether to read each body.
 
 ## Re-running is incremental
 

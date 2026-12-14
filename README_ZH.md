@@ -6,24 +6,9 @@
 
 [English](README.md) | 中文
 
-一个 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件：把 Codex CLI/Desktop 的对话导入 DSH，成为 `dsh-tui` 里可以列出、resume 并继续对话的会话。Codex 与 DSH 的会话格式互不相通，两边都读不了对方的历史。
+这个 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件把本机 Codex 命令行或桌面端的对话转成 DSH 会话。导入后，可以在 `dsh-tui` 里打开原来的话题接着聊。默认只导入当前上下文窗口。有明文推理摘要时会保留摘要，无法还原加密的推理内容。
 
-> Codex 的思维链在服务端加密，无法解密；只有其中的明文摘要可以还原，本插件会把它导入。
-
-## 它做什么
-
-- **按会话归并 rollout 分段。** 一个对话可能拆成多个 `rollout-*.jsonl` 或压缩的 `rollout-*.jsonl.zst`；新版文件用 `payload.id` 标识分段，再由元数据 lineage 找到根会话。文件名后缀不等于 session id，而分页（paginated）文件只在文件名里写出分页 id —— 该 id 同样可以被 `--session` 接受。
-- **默认只导入 Codex 当前的压缩窗口**，而不是把 rollout 全量回放一遍 —— 见下面「为什么默认不是全量回放」。
-- **每条文本有独立长度上限**（默认 262144 字符），超长文本保留头尾并留下明确的截断标记：单条超大消息是压缩唯一救不回来的形状，所以在导入时就地处理。
-- **转换成 DSH session v3 会话日志** —— turn、step、消息、工具调用与结果、思考摘要、图片。
-- **尽可能还原思考过程。** Codex 把 reasoning 存成服务端密钥的 Fernet 令牌，但其中约三分之一的记录另带明文 `summary`，会被转成 `reasoning` 块。
-- **把附图接入 DSH 附件库**，使其能在会话记录里渲染，也能重新送到模型面前。
-- **剔除 Codex 自己注入的上下文**（`<recommended_plugins>`、`<environment_context>`、`<permissions instructions>`、IDE/应用信封、`# AGENTS.md instructions` 等）；信封里有 `## My request for Codex:` 时会拆出真人部分。
-- **修复中断的工具回合**：结果缺少调用时补出明确命名的 `codex_orphaned_tool` 占位调用；调用缺少结果时补出确定性的错误结果。两种情况都能继续 resume，并在报告里计数。
-- **兼容新版本地 Shell 记录**：保留 `local_shell_call`/`shell_call` 及结构化输出，并关联 Codex 的完成事件，让非零退出、失败的 MCP/补丁调用继续显示为错误。
-- **用 harness 自己的校验器逐一验证，再加一道工具调用配对检查，全部通过后**才发布。由本导入器拥有的两帧会话可以原地刷新；已继续过、外部改写、损坏或含软链接的会话会留在原处。
-- **生成每次运行独立且不可变的回滚清单**（另保留最新清单），后续即使只做了一次无变化重跑，也不会丢掉之前的撤销记录。
-- **控制内存占用**：扫描阶段只保留路径和时间戳，转换阶段一次加载一个对话；指定 `--session` 时先只读每个文件有限的元数据前缀，确认命中后才读正文。
+准备好 Node.js 22.19 或更高版本、已配置的 `dsh-tui` 和本机 Codex 会话文件。换用其他模型服务前，请先确认哪些附件和工具输出可以随会话一起带过去。
 
 ## 安装
 
@@ -36,6 +21,15 @@ dsh plugin --profile dsh-tui add "file:$PWD"
 pnpm 的 `file:` 协议会把包**拷贝**进 profile 而不是建软链，因此安装副本与仓库相互独立。由于包声明了 `dsh.bundle.patch`，CLI 会自动把它追加进 `dsh.profile.bundles`，无需其他配置。卸载用 `dsh plugin --profile dsh-tui remove dsh-codex-import`。
 
 装完**重启 `dsh-tui`** —— 插件在启动时挂载。
+
+## 先试一条会话
+
+在 `dsh-tui` 里输入 `/import-codex --list`，复制一个会话 ID，替换下面的 `<id>`。第一行只预览转换结果。确认范围无误后，再单独执行第二行。
+
+```text
+/import-codex --session <id> --dry-run
+/import-codex --session <id>
+```
 
 ## 使用
 
@@ -75,6 +69,20 @@ node bin/import-codex.mjs rollback --manifest /path/to/codex-import-manifests/<r
 ```
 
 `convert` 只写出一个目录就停下，方便先人工检查；`sync` 是同一条流水线对准真实 sessions 根目录：先转换到临时目录 → 校验 → 再逐个会话对齐。`--dry-run` 也走同一条转换和校验路径，结束后删除临时目录，不打开也不修改附件库。普通 CLI 命令会直接打开附件库，所以和 `/import-codex` 一样能导入图片。`--codex-root` 可指向归档的 Codex 导出，`--dsh-home` 选择附件库所在的 profile；显式 `--into` 或 `DSH_TUI_SESSION_ROOT` 会优先决定会话根目录。
+
+## 它做什么
+
+- **按会话归并 rollout 分段。** 一个对话可能拆成多个 `rollout-*.jsonl` 或压缩的 `rollout-*.jsonl.zst`；新版文件用 `payload.id` 标识分段，再由元数据 lineage 找到根会话。文件名后缀不等于 session id，而分页（paginated）文件只在文件名里写出分页 id —— 该 id 同样可以被 `--session` 接受。
+- **默认只导入 Codex 当前的压缩窗口**，而不是把 rollout 全量回放一遍 —— 见下面「为什么默认不是全量回放」。
+- **每条文本有独立长度上限**（默认 262144 字符），超长文本保留头尾并留下明确的截断标记：单条超大消息是压缩唯一救不回来的形状，所以在导入时就地处理。
+- **转换成 DSH session v3 会话日志** —— turn、step、消息、工具调用与结果、思考摘要、图片。
+- **把附图接入 DSH 附件库**，使其能在会话记录里渲染，也能重新送到模型面前。
+- **剔除 Codex 自己注入的上下文**（`<recommended_plugins>`、`<environment_context>`、`<permissions instructions>`、IDE/应用信封、`# AGENTS.md instructions` 等）；信封里有 `## My request for Codex:` 时会拆出真人部分。
+- **修复中断的工具回合**：结果缺少调用时补出明确命名的 `codex_orphaned_tool` 占位调用；调用缺少结果时补出确定性的错误结果。两种情况都能继续 resume，并在报告里计数。
+- **兼容新版本地 Shell 记录**：保留 `local_shell_call`/`shell_call` 及结构化输出，并关联 Codex 的完成事件，让非零退出、失败的 MCP/补丁调用继续显示为错误。
+- **用 harness 自己的校验器逐一验证，再加一道工具调用配对检查，全部通过后**才发布。由本导入器拥有的两帧会话可以原地刷新；已继续过、外部改写、损坏或含软链接的会话会留在原处。
+- **生成每次运行独立且不可变的回滚清单**（另保留最新清单），后续即使只做了一次无变化重跑，也不会丢掉之前的撤销记录。
+- **控制内存占用**：扫描阶段只保留路径和时间戳，转换阶段一次加载一个对话；指定 `--session` 时先只读每个文件有限的元数据前缀，确认命中后才读正文。
 
 ## 重复导入是增量的
 
