@@ -1,6 +1,6 @@
 # dsh-codex-import
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![DSH Plugin](https://img.shields.io/badge/DSH-Plugin-blue.svg)](cordis.patch.yml)
 [![Node](https://img.shields.io/badge/Node-22.19%2B-blue.svg)](https://nodejs.org/)
 
@@ -201,4 +201,4 @@ DSH_HOME=/tmp/acp-home DSH_TUI_SESSION_ROOT=/tmp/acp-home/sessions \
 
 ## 许可证
 
-MIT —— 见 [LICENSE](LICENSE)。
+MITNC-1.0 —— 见 [LICENSE](LICENSE)。

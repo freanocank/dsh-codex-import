@@ -3,7 +3,7 @@
   "version": "0.3.0",
   "description": "DeepSeek Harness plugin: import Codex CLI/Desktop conversations as resumable dsh-tui sessions.",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "tzwkb",
   "keywords": [
     "dsh",
