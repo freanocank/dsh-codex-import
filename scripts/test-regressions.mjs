@@ -19,6 +19,7 @@ import {
   collectConversationRefs, iterateConversations, listConversations, collectImages,
   findRollouts, runImport, buildRecords, sessionBody, serializeSession, bodySha256,
   sessionDirFor, encodeSegment, projectKey, formatLocalMinute,
+  migrationSessionIdFor, legacySessionIdFor,
 } from '../lib/convert.js'
 import { assertSafeRoot, syncSessions, writeManifest, rollbackManifest, legacyManifestPath, rollbackResultPath, statePath, manifestPath } from '../lib/sync.js'
 import { readSessionLog, decodeFrames, verifyPaths, findLogs, assertToolCallPairing } from '../lib/verify.js'
@@ -740,7 +741,7 @@ try {
     const out = join(root, 'scratch-compressed')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [compressedId] })
     assert.equal(imported.results.length, 1)
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     assert.ok(events.some((event) => JSON.stringify(event).includes('compressed rollout prompt')))
     assert.ok(events.some((event) => JSON.stringify(event).includes('compressed rollout answer')))
@@ -756,7 +757,7 @@ try {
     const out = join(root, 'scratch-split-compressed')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [splitCompressedId] })
     assert.equal(imported.results.length, 1)
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     assert.ok(events.some((event) => JSON.stringify(event).includes('split frame answer')))
   })
@@ -775,7 +776,7 @@ try {
     const imported = await runImport({ root: out, codexRoot, sessionIds: [telemetryUserId, duplicateUserId] })
     assert.equal(imported.results.length, 2)
     for (const result of imported.results) {
-      const events = decodeFrames(readFileSync(join(result.dir, 'session.v3.jsonl.zstd')))
+      const events = decodeFrames(readFileSync(join(result.dir, 'session.v4.jsonl.zstd')))
         .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
       const users = events.filter((event) => event.type === 'user/message')
       assert.equal(users.length, 1, `${result.id} user count`)
@@ -789,7 +790,7 @@ try {
   await check('repeated prompts remain distinct across normal and telemetry turns', async () => {
     const out = join(root, 'scratch-repeated-prompt')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [repeatedPromptId] })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const users = events.filter((event) => event.type === 'user/message')
     assert.equal(users.length, 2)
@@ -855,7 +856,7 @@ try {
     const out = join(root, 'scratch-lineage')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [lineageChildId] })
     assert.equal(imported.results.length, 1, JSON.stringify(imported))
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const messages = events.filter((event) => event.type === 'user/message' || event.type === 'assistant/message')
     assert.equal(messages.filter((event) => event.data.message?.id === 'message-shared-1' || event.data.id === 'message-shared-1').length, 1, 'shared user count')
@@ -902,13 +903,13 @@ try {
       root: out, codexRoot, sessionIds: [idA, idB], limit: 1, project: '/tmp/project',
     })
     assert.equal(imported.results.length, 1)
-    assert.equal(imported.results[0].id, `session-${idB}`)
+    assert.equal(imported.results[0].id, migrationSessionIdFor(idB))
   })
 
   await check('custom tool JavaScript input is converted to parseable JSON arguments', async () => {
     const out = join(root, 'scratch-custom-tool')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [customToolId] })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const call = events.find((event) => event.type === 'tool/call')
     assert.deepEqual(JSON.parse(call.data.arguments), {
@@ -998,7 +999,7 @@ try {
         attachmentId: 'sha256:telemetry-image-only', mediaType: 'image/png', width: 1, height: 1, bytes: 68,
       })),
     })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const users = events.filter((event) => event.type === 'user/message')
     assert.equal(users.length, 1)
@@ -1012,7 +1013,7 @@ try {
   await check('image-only prompts stay visible when the attachment store is unavailable', async () => {
     const out = join(root, 'scratch-telemetry-image-no-store')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [telemetryImageOnlyId] })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const user = events.find((event) => event.type === 'user/message')
     assert.ok(user)
@@ -1028,7 +1029,7 @@ try {
         attachmentId: 'sha256:nested-telemetry-user', mediaType: 'image/png', width: 1, height: 1, bytes: 68,
       })),
     })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const users = events.filter((event) => event.type === 'user/message')
     assert.equal(users.length, 1)
@@ -1039,7 +1040,7 @@ try {
   await check('nested item_completed assistant messages recover once and mirror normal items', async () => {
     const out = join(root, 'scratch-assistant-telemetry')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [assistantTelemetryId] })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const assistants = events.filter((event) => event.type === 'assistant/message')
     assert.equal(assistants.length, 1)
@@ -1081,7 +1082,7 @@ try {
       })),
     })
     assert.equal(imported.results.length, 1)
-    const log = join(imported.results[0].dir, 'session.v3.jsonl.zstd')
+    const log = join(imported.results[0].dir, 'session.v4.jsonl.zstd')
     const events = decodeFrames(readFileSync(log)).slice(1).join('').split('\n')
       .filter(Boolean).map((line) => JSON.parse(line))
     const user = events.find((event) => event.type === 'user/message')
@@ -1118,7 +1119,7 @@ try {
     // complete history the way `--full-history` does.
     const imported = await runImport({ root: out, codexRoot, sessionIds: [aliasSchemaId], fullHistory: true })
     assert.equal(imported.results.length, 1)
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     assert.ok(events.some((event) => JSON.stringify(event).includes('uppercase user message')))
     assert.ok(events.some((event) => JSON.stringify(event).includes('uppercase agent answer')))
@@ -1134,7 +1135,7 @@ try {
     const result = imported.results[0]
     assert.equal(result.stats.historyWindow, true, 'the fixture compacted, so a window applies')
     assert.ok(result.stats.windowDroppedRecords > 0, 'the window drops the replayed prefix')
-    const events = decodeFrames(readFileSync(join(result.dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(result.dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const text = JSON.stringify(events)
     // What Codex still had in context: the checkpoint's own messages.
@@ -1205,7 +1206,7 @@ try {
     const small = buildRecords(segments, id)
     const smallDir = sessionDirFor(small, auditRoot)
     mkdirSync(smallDir, { recursive: true })
-    writeFileSync(join(smallDir, 'session.v3.jsonl.zstd'), serializeSession(small))
+    writeFileSync(join(smallDir, 'session.v4.jsonl.zstd'), serializeSession(small))
 
     // A second log with a history far beyond any window, built the same way the
     // oversized import is: one enormous retained message.
@@ -1223,18 +1224,18 @@ try {
     ] }], hugeId, { maxTextChars: 0 })
     const hugeDir = sessionDirFor(huge, auditRoot)
     mkdirSync(hugeDir, { recursive: true })
-    writeFileSync(join(hugeDir, 'session.v3.jsonl.zstd'), serializeSession(huge))
+    writeFileSync(join(hugeDir, 'session.v4.jsonl.zstd'), serializeSession(huge))
 
     const report = auditSessionsRoot(auditRoot)
     assert.equal(report.sessions.length, 2)
     assert.equal(report.oversized.length, 1)
-    assert.equal(report.oversized[0].id, `session-${hugeId}`)
+    assert.equal(report.oversized[0].id, migrationSessionIdFor(hugeId))
     assert.ok(report.oversized[0].estimatedTokens > CONTEXT_ADVISORY_TOKENS)
-    assert.ok(report.sessions.find((entry) => entry.id === `session-${id}`).estimatedTokens < CONTEXT_ADVISORY_TOKENS)
+    assert.ok(report.sessions.find((entry) => entry.id === migrationSessionIdFor(id)).estimatedTokens < CONTEXT_ADVISORY_TOKENS)
     // The audit reads logs that the importer owns, and only reads them.
-    const before = statSync(join(hugeDir, 'session.v3.jsonl.zstd')).mtimeMs
+    const before = statSync(join(hugeDir, 'session.v4.jsonl.zstd')).mtimeMs
     auditSessionsRoot(auditRoot)
-    assert.equal(statSync(join(hugeDir, 'session.v3.jsonl.zstd')).mtimeMs, before)
+    assert.equal(statSync(join(hugeDir, 'session.v4.jsonl.zstd')).mtimeMs, before)
   })
 
   await check('the audit never follows a symlink out of the sessions root', async () => {
@@ -1242,7 +1243,7 @@ try {
     mkdirSync(linkRoot, { recursive: true })
     const outside = join(root, 'outside-audit.jsonl.zstd')
     writeFileSync(outside, zstdCompressSync(Buffer.from('{"type":"session"}\n')))
-    symlinkSync(outside, join(linkRoot, 'session.v3.jsonl.zstd'))
+    symlinkSync(outside, join(linkRoot, 'session.v4.jsonl.zstd'))
     const report = auditSessionsRoot(linkRoot)
     assert.equal(report.sessions.length, 0)
   })
@@ -1271,7 +1272,7 @@ try {
     const expected = [
       Math.ceil(400 / 4) + 4 + 4, // user text block + block + message framing
       Math.ceil('shell'.length / 4) + Math.ceil('{"cmd":"ls"}'.length / 4) + 4 + 4, // tool call block
-      Math.ceil(800 / 4) + 4 + 4 + 4, // tool-result text + block + wrapper + message
+      Math.ceil(800 / 4) + 4 + 4, // v4 tool-result text + block + message
       Math.ceil('done'.length / 4) + 4 + 4, // assistant text block
     ].reduce((a, b) => a + b, 0)
     assert.equal(built.estimatedTokens, expected)
@@ -1282,7 +1283,7 @@ try {
     const out = join(root, 'scratch-compaction-history')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [compactionId] })
     assert.equal(imported.results[0].stats.historyMessages, 2)
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     assert.equal(events.filter((event) => event.type === 'user/message').length, 2)
     const listed = listConversations({ sinceHours: Number.MAX_SAFE_INTEGER, codexRoot })
@@ -1296,7 +1297,7 @@ try {
     const imported = await runImport({ root: out, codexRoot, sessionIds: [repeatedHistoryId] })
     const result = imported.results[0]
     assert.equal(result.stats.historyMessages, 3)
-    const events = decodeFrames(readFileSync(join(result.dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(result.dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     assert.equal(events.filter((event) => event.type === 'user/message').length, 2)
     assert.equal(events.filter((event) => event.type === 'assistant/message').length, 1)
@@ -1332,7 +1333,7 @@ try {
   await check('turn lifecycle aliases split App Server turns correctly', async () => {
     const out = join(root, 'scratch-lifecycle-aliases')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [lifecycleId] })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     assert.equal(events.filter((event) => event.type === 'turn/start').length, 2)
     assert.equal(events.filter((event) => event.type === 'turn/end').length, 2)
@@ -1351,7 +1352,7 @@ try {
     ].join('\n') + '\n')
     const out = join(root, 'scratch-lifecycle-spaces')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [id] })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     assert.equal(events.filter((event) => event.type === 'turn/start').length, 1)
     assert.equal(events.filter((event) => event.type === 'turn/end').length, 1)
@@ -1362,17 +1363,17 @@ try {
     const imported = await runImport({ root: out, codexRoot, sessionIds: [searchPlaceholderId] })
     assert.equal(imported.results[0].stats.toolErrors, 0)
     assert.equal(imported.results[0].stats.placeholderResults, 2)
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const results = events.filter((event) => event.type === 'tool/result')
     assert.equal(results.length, 2)
-    assert.ok(results.every((event) => event.data.message.content[0].isError === false))
+    assert.ok(results.every((event) => event.data.message.isError === false))
   })
 
   await check('turn_context model changes are reflected on each assistant message', async () => {
     const out = join(root, 'scratch-model-switch')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [modelSwitchId] })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const answers = events.filter((event) => event.type === 'assistant/message')
     assert.equal(answers.length, 2)
@@ -1383,11 +1384,11 @@ try {
   await check('nested item completion events are correlated by item id', async () => {
     const out = join(root, 'scratch-nested-outcome')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [nestedOutcomeId] })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const result = events.find((event) => event.type === 'tool/result')
-    assert.match(result.data.message.content[0].content[0].text, /nested completion output/)
-    assert.equal(result.data.message.content[0].isError, false)
+    assert.match(result.data.message.content[0].text, /nested completion output/)
+    assert.equal(result.data.message.isError, false)
   })
 
   await check('image-generation calls remain balanced when Codex has no output item', async () => {
@@ -1399,20 +1400,20 @@ try {
         width: 1, height: 1, bytes: input.data.length,
       })),
     })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const call = events.find((event) => event.type === 'tool/call')
     const result = events.find((event) => event.type === 'tool/result')
     assert.equal(call.data.name, 'image_generation')
-    assert.equal(result.data.message.content[0].isError, false)
-    assert.match(result.data.message.content[0].content[0].text, /image(?:_generation| generated)/i)
-    assert.ok(result.data.message.content[0].content.some((block) => block.type === 'image'))
+    assert.equal(result.data.message.isError, false)
+    assert.match(result.data.message.content[0].text, /image(?:_generation| generated)/i)
+    assert.ok(result.data.message.content.some((block) => block.type === 'image'))
   })
 
   await check('turn_context model and telemetry-only final messages are recovered', async () => {
     const out = join(root, 'scratch-telemetry-tail')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [telemetryId] })
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const assistant = events.find((event) => event.type === 'assistant/message')
     assert.equal(assistant.data.message.source.model, 'gpt-5.5')
@@ -1497,9 +1498,9 @@ try {
     const out = join(root, 'scratch-live-page')
     const imported = await runImport({ root: out, codexRoot: liveRoot, sessionIds: [livePageId] })
     assert.equal(imported.results.length, 1)
-    assert.equal(imported.results[0].id, `session-${liveRootId}`)
+    assert.equal(imported.results[0].id, migrationSessionIdFor(liveRootId))
     assert.equal(imported.results[0].segments, 2)
-    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v3.jsonl.zstd')))
+    const events = decodeFrames(readFileSync(join(imported.results[0].dir, 'session.v4.jsonl.zstd')))
       .slice(1).join('').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     const body = JSON.stringify(events)
     assert.match(body, /live page one/)
@@ -1612,12 +1613,12 @@ try {
     const cut = body.indexOf(marker) + 1
     assert.ok(cut > 0)
     const header = Buffer.from(`${JSON.stringify(built.records[0])}\n`, 'utf8')
-    writeFileSync(join(dir, 'session.v3.jsonl.zstd'), Buffer.concat([
+    writeFileSync(join(dir, 'session.v4.jsonl.zstd'), Buffer.concat([
       zstdCompressSync(header),
       zstdCompressSync(body.subarray(0, cut)),
       zstdCompressSync(body.subarray(cut)),
     ]))
-    const log = join(dir, 'session.v3.jsonl.zstd')
+    const log = join(dir, 'session.v4.jsonl.zstd')
     assert.equal(readSessionLog(log).bodySha256, bodySha256(built))
     const verified = await verifyPaths([out], { quiet: true })
     assert.equal(verified.failed, 0, verified.failures.map((f) => f.message).join('; '))
@@ -1655,13 +1656,13 @@ try {
     const result = converted.results[0]
     const key = relative(scratch, result.dir)
     mkdirSync(join(live, key), { recursive: true })
-    cpSync(join(result.dir, 'session.v3.jsonl.zstd'), join(live, key, 'session.v3.jsonl.zstd'))
+    cpSync(join(result.dir, 'session.v4.jsonl.zstd'), join(live, key, 'session.v4.jsonl.zstd'))
     // The live file has the same shape but no importer state record.
     rmSync(join(live, 'codex-import-state.json'), { force: true })
-    const before = readFileSync(join(live, key, 'session.v3.jsonl.zstd'))
+    const before = readFileSync(join(live, key, 'session.v4.jsonl.zstd'))
     const buckets = syncSessions(scratch, live, [result])
     assert.equal(buckets.refused.length, 1)
-    assert.deepEqual(readFileSync(join(live, key, 'session.v3.jsonl.zstd')), before)
+    assert.deepEqual(readFileSync(join(live, key, 'session.v4.jsonl.zstd')), before)
   })
 
   await check('a scoped sync preserves ownership records for other sessions', async () => {
@@ -1805,7 +1806,7 @@ try {
     const out = join(root, 'scratch-duplicate-call-ids')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [duplicateCallId] })
     assert.equal(imported.results.length, 1)
-    const log = join(imported.results[0].dir, 'session.v3.jsonl.zstd')
+    const log = join(imported.results[0].dir, 'session.v4.jsonl.zstd')
     const events = decodeFrames(readFileSync(log)).slice(1).join('').split('\n')
       .filter(Boolean).map((line) => JSON.parse(line))
     const calls = events.filter((event) => event.type === 'tool/call')
@@ -1813,7 +1814,7 @@ try {
     assert.equal(calls.length, 2)
     assert.equal(results.length, 2)
     assert.equal(new Set(calls.map((event) => event.data.callId)).size, 2)
-    assert.deepEqual(results.map((event) => event.data.message.content[0].content[0].text), [
+    assert.deepEqual(results.map((event) => event.data.message.content[0].text), [
       'first result', 'second result',
     ])
     const verified = await verifyPaths([out], { quiet: true })
@@ -1824,14 +1825,14 @@ try {
     const out = join(root, 'scratch-duplicate-event-call-ids')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [duplicateEventCallId] })
     assert.equal(imported.results.length, 1)
-    const log = join(imported.results[0].dir, 'session.v3.jsonl.zstd')
+    const log = join(imported.results[0].dir, 'session.v4.jsonl.zstd')
     const events = decodeFrames(readFileSync(log)).slice(1).join('').split('\n')
       .filter(Boolean).map((line) => JSON.parse(line))
     const results = events.filter((event) => event.type === 'tool/result')
-    assert.deepEqual(results.map((event) => event.data.message.content[0].content[0].text), [
+    assert.deepEqual(results.map((event) => event.data.message.content[0].text), [
       'first event result', 'second event result',
     ])
-    assert.ok(results.every((event) => event.data.message.content[0].isError === false))
+    assert.ok(results.every((event) => event.data.message.isError === false))
     const verified = await verifyPaths([out], { quiet: true })
     assert.equal(verified.failed, 0, verified.failures.map((f) => f.message).join('; '))
   })
@@ -1868,14 +1869,14 @@ try {
     const imported = await runImport({ root: out, codexRoot, sessionIds: [shellId] })
     assert.equal(imported.results.length, 1)
     assert.equal(imported.results[0].stats.toolErrors, 1)
-    const log = join(imported.results[0].dir, 'session.v3.jsonl.zstd')
+    const log = join(imported.results[0].dir, 'session.v4.jsonl.zstd')
     const events = decodeFrames(readFileSync(log)).slice(1).join('').split('\n')
       .filter(Boolean).map((line) => JSON.parse(line))
     const call = events.find((event) => event.type === 'tool/call')
     const result = events.find((event) => event.type === 'tool/result')
     assert.equal(call.data.name, 'local_shell')
     assert.match(call.data.arguments, /echo/)
-    assert.equal(result.data.message.content[0].isError, true)
+    assert.equal(result.data.message.isError, true)
     const verified = await verifyPaths([out], { quiet: true })
     assert.equal(verified.failed, 0, verified.failures.map((f) => f.message).join('; '))
   })
@@ -1904,12 +1905,12 @@ try {
     const imported = await runImport({ root: out, codexRoot, sessionIds: [eventOnlyId] })
     assert.equal(imported.results.length, 1)
     assert.equal(imported.results[0].stats.toolErrors, 1)
-    const log = join(imported.results[0].dir, 'session.v3.jsonl.zstd')
+    const log = join(imported.results[0].dir, 'session.v4.jsonl.zstd')
     const events = decodeFrames(readFileSync(log)).slice(1).join('').split('\n')
       .filter(Boolean).map((line) => JSON.parse(line))
     const result = events.find((event) => event.type === 'tool/result')
-    assert.match(result.data.message.content[0].content[0].text, /captured from completion event/)
-    assert.equal(result.data.message.content[0].isError, true)
+    assert.match(result.data.message.content[0].text, /captured from completion event/)
+    assert.equal(result.data.message.isError, true)
   })
 
   await check('structured tool output exposes content and exit failures', async () => {
@@ -1935,12 +1936,12 @@ try {
     ].join('\n') + '\n')
     const out = join(root, 'scratch-structured-output')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [structuredId] })
-    const log = join(imported.results[0].dir, 'session.v3.jsonl.zstd')
+    const log = join(imported.results[0].dir, 'session.v4.jsonl.zstd')
     const events = decodeFrames(readFileSync(log)).slice(1).join('').split('\n')
       .filter(Boolean).map((line) => JSON.parse(line))
     const result = events.find((event) => event.type === 'tool/result')
-    assert.match(result.data.message.content[0].content[0].text, /structured failure/)
-    assert.equal(result.data.message.content[0].isError, true)
+    assert.match(result.data.message.content[0].text, /structured failure/)
+    assert.equal(result.data.message.isError, true)
   })
 
   await check('primitive tool outputs remain readable strings', () => {
@@ -2004,11 +2005,11 @@ try {
     const out = join(root, 'scratch-merged-output')
     const imported = await runImport({ root: out, codexRoot, sessionIds: [mergeId] })
     assert.equal(imported.results[0].stats.toolErrors, 0)
-    const log = join(imported.results[0].dir, 'session.v3.jsonl.zstd')
+    const log = join(imported.results[0].dir, 'session.v4.jsonl.zstd')
     const events = decodeFrames(readFileSync(log)).slice(1).join('').split('\n')
       .filter(Boolean).map((line) => JSON.parse(line))
     const result = events.find((event) => event.type === 'tool/result')
-    assert.match(result.data.message.content[0].content[0].text, /partial output/)
+    assert.match(result.data.message.content[0].text, /partial output/)
     const verified = await verifyPaths([out], { quiet: true })
     assert.equal(verified.failed, 0, verified.failures.map((f) => f.message).join('; '))
   })
@@ -2020,7 +2021,7 @@ try {
     const result = converted.results[0]
     const key = relative(scratch, result.dir)
     mkdirSync(join(live, key), { recursive: true })
-    writeFileSync(join(live, key, 'session.v3.jsonl.zstd'), Buffer.from('not zstd'))
+    writeFileSync(join(live, key, 'session.v4.jsonl.zstd'), Buffer.from('not zstd'))
     const buckets = syncSessions(scratch, live, [result])
     assert.equal(buckets.refused.length, 1)
     assert.match(buckets.refused[0].reason, /unreadable|malformed|log/i)
@@ -2037,7 +2038,7 @@ try {
     const buckets = syncSessions(scratch, live, [valid, broken])
     assert.ok(buckets.installed.includes(relative(scratch, valid.dir)))
     assert.ok(buckets.refused.some((entry) => entry.key === brokenKey))
-    assert.ok(existsSync(join(live, relative(scratch, valid.dir), 'session.v3.jsonl.zstd')))
+    assert.ok(existsSync(join(live, relative(scratch, valid.dir), 'session.v4.jsonl.zstd')))
   })
 
   await check('symlinked destination ancestors are refused', async () => {
@@ -2115,11 +2116,11 @@ try {
 
   await check('an output log symlink is rejected without touching its target', async () => {
     const out = join(root, 'output-log-symlink')
-    const dir = join(out, projectKey('/tmp/project'), encodeSegment(`session-${idA}`))
+    const dir = join(out, projectKey('/tmp/project'), encodeSegment(migrationSessionIdFor(idA)))
     const outside = join(root, 'output-log-symlink-target.txt')
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     writeFileSync(outside, 'outside stays unchanged\n')
-    symlinkSync(outside, join(dir, 'session.v3.jsonl.zstd'), 'file')
+    symlinkSync(outside, join(dir, 'session.v4.jsonl.zstd'), 'file')
     await assert.rejects(
       runImport({ root: out, codexRoot, sessionIds: [idA] }),
       /output session log.*symbolic link/i,
@@ -2164,7 +2165,7 @@ try {
     assert.match(buckets.refused[0].reason, /metadata target.*symbolic link/i)
     assert.equal(lstatSync(link).isSymbolicLink(), true)
     assert.equal(readFileSync(outside, 'utf8'), '{"version":1,"sessions":{}}\n')
-    assert.equal(existsSync(join(live, relative(scratch, result.dir), 'session.v3.jsonl.zstd')), false)
+    assert.equal(existsSync(join(live, relative(scratch, result.dir), 'session.v4.jsonl.zstd')), false)
   })
 
   await check('a symlinked latest manifest is preserved and never replaced', () => {
@@ -2214,12 +2215,12 @@ try {
     symlinkSync(outside, backupLink, 'dir')
     try {
       const key = relative(scratchOld, old.dir)
-      const before = readFileSync(join(live, key, 'session.v3.jsonl.zstd'))
+      const before = readFileSync(join(live, key, 'session.v4.jsonl.zstd'))
       const buckets = syncSessions(scratchNew, live, [fresh])
       assert.equal(buckets.refreshed.length, 0)
       assert.equal(buckets.refused.length, 1)
       assert.match(buckets.refused[0].reason, /metadata directory.*symbolic link/i)
-      assert.deepEqual(readFileSync(join(live, key, 'session.v3.jsonl.zstd')), before)
+      assert.deepEqual(readFileSync(join(live, key, 'session.v4.jsonl.zstd')), before)
       assert.equal(readdirSync(outside).length, 0)
     } finally {
       // Keep the cleanup portable across Node 22 and Node 24: recursive=true
@@ -2248,7 +2249,7 @@ try {
       assert.equal(JSON.parse(readFileSync(manifest, 'utf8')).restore.length, 1)
       const report = rollbackManifest(manifest)
       assert.equal(report.restored, 1)
-      assert.equal(readSessionLog(join(live, relative(scratchOld, old.dir), 'session.v3.jsonl.zstd')).bodySha256, old.bodySha256)
+      assert.equal(readSessionLog(join(live, relative(scratchOld, old.dir), 'session.v4.jsonl.zstd')).bodySha256, old.bodySha256)
       assert.equal(JSON.parse(readFileSync(join(live, '..', 'codex-import-state.json'), 'utf8')).sessions[relative(scratchOld, old.dir)].bodySha256, old.bodySha256)
       assert.equal(statSync(manifest).mode & 0o777, 0o600)
     } finally {
@@ -2264,14 +2265,14 @@ try {
     const manifest = writeManifest(live, buckets)
     const key = relative(scratch, result.dir)
     // Simulate a user continuing the imported session by replacing its log.
-    writeFileSync(join(live, key, 'session.v3.jsonl.zstd'), Buffer.concat([
-      readFileSync(join(live, key, 'session.v3.jsonl.zstd')),
+    writeFileSync(join(live, key, 'session.v4.jsonl.zstd'), Buffer.concat([
+      readFileSync(join(live, key, 'session.v4.jsonl.zstd')),
       zstdCompressSync(Buffer.from('{"type":"step/start"}\n')),
     ]))
     const report = rollbackManifest(manifest)
     assert.equal(report.removed, 0)
     assert.equal(report.skipped, 1)
-    assert.ok(statSync(join(live, key, 'session.v3.jsonl.zstd')))
+    assert.ok(statSync(join(live, key, 'session.v4.jsonl.zstd')))
   })
 
   await check('legacy rollback leaves a continued session intact', async () => {
@@ -2281,7 +2282,7 @@ try {
     syncSessions(scratch, live, [result])
     const key = relative(scratch, result.dir)
     writeFileSync(legacyManifestPath(live), `${join(live, key)}\n`)
-    const log = join(live, key, 'session.v3.jsonl.zstd')
+    const log = join(live, key, 'session.v4.jsonl.zstd')
     writeFileSync(log, Buffer.concat([readFileSync(log), zstdCompressSync(Buffer.from('{"type":"step/start"}\n'))]))
     const report = rollbackManifest(legacyManifestPath(live))
     assert.equal(report.removed, 0)
@@ -2296,13 +2297,13 @@ try {
     const result = (await runImport({ root: scratch, codexRoot, sessionIds: [idA] })).results[0]
     mkdirSync(outside, { recursive: true })
     mkdirSync(manifestDir, { recursive: true })
-    cpSync(join(result.dir, 'session.v3.jsonl.zstd'), join(outside, 'session.v3.jsonl.zstd'))
+    cpSync(join(result.dir, 'session.v4.jsonl.zstd'), join(outside, 'session.v4.jsonl.zstd'))
     const manifest = join(manifestDir, 'codex-import-manifest.txt')
     writeFileSync(manifest, `${outside}\n`)
     const report = rollbackManifest(manifest)
     assert.equal(report.removed, 0)
     assert.equal(report.skipped, 1)
-    assert.ok(statSync(join(outside, 'session.v3.jsonl.zstd')))
+    assert.ok(statSync(join(outside, 'session.v4.jsonl.zstd')))
   })
 
   await check('a v2 rollback manifest without digests is rejected', async () => {
@@ -2314,7 +2315,7 @@ try {
     const bad = join(root, 'manifest-without-digest.json')
     writeFileSync(bad, `${JSON.stringify({ version: 2, liveRoot: live, remove: [{ key }], restore: [] })}\n`)
     assert.throws(() => rollbackManifest(bad), /body digest/i)
-    assert.ok(statSync(join(live, key, 'session.v3.jsonl.zstd')))
+    assert.ok(statSync(join(live, key, 'session.v4.jsonl.zstd')))
     assert.equal(buckets.installed.length, 1)
   })
 
@@ -2359,8 +2360,78 @@ try {
     ], { encoding: 'utf8' })
     assert.equal(child.status, 0, child.stderr)
     assert.match(child.stdout, /removed\s+1/i)
-    const installedLog = join(live, relative(scratch, result.dir), 'session.v3.jsonl.zstd')
+    const installedLog = join(live, relative(scratch, result.dir), 'session.v4.jsonl.zstd')
     assert.equal(statSync(installedLog, { throwIfNoEntry: false }), undefined)
+  })
+
+  await check('new imports use the same session id as /migrate codex', async () => {
+    const out = join(root, 'scratch-shared-id')
+    const imported = await runImport({ root: out, codexRoot, sessionIds: [idA] })
+    assert.equal(imported.results.length, 1)
+    assert.equal(imported.results[0].id, migrationSessionIdFor(idA))
+    const log = join(imported.results[0].dir, 'session.v4.jsonl.zstd')
+    const frames = decodeFrames(readFileSync(log))
+    const header = JSON.parse(frames[0].split('\n').find(Boolean))
+    assert.equal(header.version, 4)
+    assert.equal(header.id, migrationSessionIdFor(idA))
+  })
+
+  await check('a session with the shared /migrate id is left alone instead of duplicated', async () => {
+    const live = join(root, 'live-shared-migrate', 'sessions')
+    const targetId = migrationSessionIdFor(idA)
+    const dir = join(live, projectKey('/tmp/project'), encodeSegment(targetId))
+    mkdirSync(dir, { recursive: true })
+    const existingLog = join(dir, 'session.v4.jsonl.zstd')
+    writeFileSync(existingLog, serializeSession({
+      records: [{ type: 'session', version: 4, id: targetId }],
+    }, '{"type":"turn/start","seq":0,"time":1,"data":{"turn":1}}\n'))
+    const before = readFileSync(existingLog)
+    const scratch = join(root, 'scratch-shared-migrate')
+    const result = (await runImport({
+      root: scratch, codexRoot, sessionIds: [idA], liveRoot: live,
+    })).results[0]
+    assert.equal(result.id, targetId)
+    const buckets = syncSessions(scratch, live, [result])
+    assert.equal(buckets.installed.length, 0)
+    assert.equal(buckets.refreshed.length, 0)
+    assert.equal(buckets.refused.length, 1)
+    assert.match(buckets.refused[0].reason, /shared id|ownership/i)
+    assert.deepEqual(readFileSync(existingLog), before)
+    assert.deepEqual(readdirSync(dir), ['session.v4.jsonl.zstd'])
+  })
+
+  await check('a legacy session id is preserved and upgraded to v4 in place with rollback', async () => {
+    const live = join(root, 'live-legacy-upgrade')
+    const legacyId = legacySessionIdFor(idA)
+    const legacyDir = join(live, projectKey('/tmp/project'), encodeSegment(legacyId))
+    mkdirSync(legacyDir, { recursive: true })
+    const legacyLog = join(legacyDir, 'session.v3.jsonl.zstd')
+    writeFileSync(legacyLog, serializeSession({
+      records: [{ type: 'session', version: 3, id: legacyId }],
+    }, '{"type":"turn/start","seq":0,"time":1,"data":{"turn":1}}\n'))
+    const oldBody = readSessionLog(legacyLog).bodySha256
+    const key = relative(live, legacyDir)
+    writeFileSync(statePath(live), JSON.stringify({
+      version: 1,
+      sessions: { [key]: { bodySha256: oldBody, importedAt: new Date().toISOString() } },
+    }, null, 2))
+    const scratch = join(root, 'scratch-legacy-upgrade')
+    const result = (await runImport({
+      root: scratch, codexRoot, sessionIds: [idA], liveRoot: live,
+    })).results[0]
+    assert.equal(result.id, legacyId)
+    const buckets = syncSessions(scratch, live, [result])
+    assert.equal(buckets.refreshed.length, 1, JSON.stringify(buckets.refused))
+    const v4Log = join(legacyDir, 'session.v4.jsonl.zstd')
+    assert.equal(existsSync(v4Log), true)
+    assert.equal(existsSync(legacyLog), false)
+    assert.equal(readSessionLog(v4Log).bodySha256, result.bodySha256)
+    const manifest = writeManifest(live, buckets)
+    const undone = rollbackManifest(manifest)
+    assert.equal(undone.restored, 1)
+    assert.equal(existsSync(v4Log), false)
+    assert.equal(existsSync(legacyLog), true)
+    assert.equal(readSessionLog(legacyLog).bodySha256, oldBody)
   })
 
   await check('the CLI validates options and honours profile session roots', () => {

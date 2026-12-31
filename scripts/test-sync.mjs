@@ -63,7 +63,7 @@ const live = (name) => {
   mkdirSync(dir, { recursive: true })
   return dir
 }
-const logOf = (liveRoot, rel) => join(liveRoot, rel, 'session.v3.jsonl.zstd')
+const logOf = (liveRoot, rel) => join(liveRoot, rel, 'session.v4.jsonl.zstd')
 const keyOf = (result, scratchRoot) => relative(scratchRoot, result.dir)
 
 let sessionId = optOf('--session') ?? fixture.primaryId
@@ -146,7 +146,7 @@ try {
   const refresh = syncSessions(full.out, liveB, [full.result])
   check('differing content refreshes rather than duplicating', () => {
     assert.equal(refresh.refreshed.length, 1)
-    assert.deepEqual(readdirSync(join(liveB, key)).sort(), ['session.v3.jsonl.zstd'])
+    assert.deepEqual(readdirSync(join(liveB, key)).sort(), ['session.v4.jsonl.zstd'])
   })
   check('the refreshed log matches the fresh conversion exactly', () => {
     assert.equal(readSessionLog(logOf(liveB, key)).bodySha256, full.result.bodySha256)
@@ -217,7 +217,7 @@ try {
         { type: 'user/message', seq: 0, data: { content: [{ type: 'image', attachment: { attachmentId: 'sha256:x' } }] } },
       ],
     })
-    writeFileSync(logOf(liveE, ikey), serializeSession({ records: [{ type: 'session', version: 3, id: 'session-x' }] }, body))
+    writeFileSync(logOf(liveE, ikey), serializeSession({ records: [{ type: 'session', version: 4, id: 'session-x' }] }, body))
     const before = readFileSync(logOf(liveE, ikey))
     const refuseImages = syncSessions(out, liveE, [imgResult])
     check('a store-less conversion is refused rather than dropping images', () => {

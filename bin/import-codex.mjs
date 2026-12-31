@@ -186,7 +186,7 @@ function printConversion(results, rollouts, imageRefusals, store) {
   for (const r of results) {
     const context = r.estimatedTokens === undefined ? '-' : formatTokens(r.estimatedTokens)
     console.log(
-      `${r.id.slice(8, 28).padEnd(20)} ${String(r.segments).padStart(3)} ${String(r.turns).padStart(6)} `
+      `${String(r.id).replace(/^session-/, '').slice(0, 20).padEnd(20)} ${String(r.segments).padStart(3)} ${String(r.turns).padStart(6)} `
       + `${String(r.records).padStart(8)} ${String(r.stats.reasoning).padStart(7)} ${String(r.stats.toolCalls).padStart(6)} `
       + `${String(r.stats.synthesized).padStart(6)} ${String(r.stats.repairedTools ?? 0).padStart(7)} `
       + `${context.padStart(9)}   ${r.cwd}`,
@@ -339,6 +339,7 @@ async function main() {
       const store = await storeFor(opts)
       const { rollouts, results, imageRefusals } = await runImport({
         root: scratch,
+        liveRoot: command === 'sync' ? target : undefined,
         sinceHours: opts.sinceHours,
         sessionIds: opts.sessionIds,
         maxToolOutput: opts.maxToolOutput,

@@ -75,7 +75,7 @@ node bin/import-codex.mjs rollback --manifest /path/to/codex-import-manifests/<r
 - **按会话归并 rollout 分段。** 一个对话可能拆成多个 `rollout-*.jsonl` 或压缩的 `rollout-*.jsonl.zst`；新版文件用 `payload.id` 标识分段，再由元数据 lineage 找到根会话。文件名后缀不等于 session id，而分页（paginated）文件只在文件名里写出分页 id —— 该 id 同样可以被 `--session` 接受。
 - **默认只导入 Codex 当前的压缩窗口**，而不是把 rollout 全量回放一遍 —— 见下面「为什么默认不是全量回放」。
 - **每条文本有独立长度上限**（默认 262144 字符），超长文本保留头尾并留下明确的截断标记：单条超大消息是压缩唯一救不回来的形状，所以在导入时就地处理。
-- **转换成 DSH session v3 会话日志** —— turn、step、消息、工具调用与结果、思考摘要、图片。
+- **转换成当前 DSH session v4 会话日志** —— turn、step、消息、v4 一等公民的 tool 角色结果、思考摘要、图片。
 - **把附图接入 DSH 附件库**，使其能在会话记录里渲染，也能重新送到模型面前。
 - **剔除 Codex 自己注入的上下文**（`<recommended_plugins>`、`<environment_context>`、`<permissions instructions>`、IDE/应用信封、`# AGENTS.md instructions` 等）；信封里有 `## My request for Codex:` 时会拆出真人部分。
 - **修复中断的工具回合**：结果缺少调用时补出明确命名的 `codex_orphaned_tool` 占位调用；调用缺少结果时补出确定性的错误结果。两种情况都能继续 resume，并在报告里计数。
@@ -83,6 +83,12 @@ node bin/import-codex.mjs rollback --manifest /path/to/codex-import-manifests/<r
 - **用 harness 自己的校验器逐一验证，再加一道工具调用配对检查，全部通过后**才发布。由本导入器拥有的两帧会话可以原地刷新；已继续过、外部改写、损坏或含软链接的会话会留在原处。
 - **生成每次运行独立且不可变的回滚清单**（另保留最新清单），后续即使只做了一次无变化重跑，也不会丢掉之前的撤销记录。
 - **控制内存占用**：扫描阶段只保留路径和时间戳，转换阶段一次加载一个对话；指定 `--session` 时先只读每个文件有限的元数据前缀，确认命中后才读正文。
+
+## 与 dsh-tui 内置 `/migrate` 的关系
+
+两边现在共用同一套会话身份：`UUIDv5("codex:<对话 id>")`，也就是 `dsh-tui migrate codex` 使用的确定性 id。同一个 Codex 对话无论走哪边，都落到同一个 DSH 会话：会话管理界面的来源标签和 `/migrate codex` 遇到本插件导入过的会话会直接打开，不再生成重复会话；正常执行 `/import-codex` 时，也不覆盖 `/migrate codex` 已经创建的会话（需要更完整的转换时可加 `--force` 替换）。
+
+旧版本以 `session-<codex id>` 导入的会话保留原 id，并在刷新时原地升级为当前 DSH v4 日志格式；回滚会恢复升级前的旧日志。内置 `/migrate` 继续负责其它代理和未压缩 `.jsonl` 的快速入口；Codex 专属缺口由本插件补足：`.jsonl.zst`、分页 rollout、归档会话、真实图片附件、增量刷新、审计和回滚。
 
 ## 重复导入是增量的
 
@@ -164,7 +170,7 @@ DSH 会**三次**校验会话日志，而较弱的检查并不足够 —— 一�
 
 ## 环境要求
 
-- 已安装 `dsh-tui` profile 的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
+- 已安装 `dsh-tui` profile 且支持 DSH session v4 的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh-tui` 0.22+）
 - Node.js 22.19+（转换器和校验器使用 Node 原生 Zstandard API；DSH ACP 运行时也以此为最低版本）
 - Codex 数据位于 `$CODEX_HOME/sessions`（默认 `~/.codex/sessions`）
 

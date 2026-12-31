@@ -72,7 +72,7 @@ node bin/import-codex.mjs rollback --manifest /path/to/codex-import-manifests/<r
 ## What it does
 
 - Groups Codex rollout segments into conversations. One conversation spans several `rollout-*.jsonl` or compressed `rollout-*.jsonl.zst` files; newer files may identify the segment with `payload.id` and the conversation root with the metadata lineage. The filename suffix is not the session id, and a paginated page names its page only in the filename — which is also accepted by `--session`.
-- Converts each conversation into a DSH session v3 log — turns, steps, messages, tool calls and results, reasoning summaries, and images.
+- Converts each conversation into a current DSH session v4 log — turns, steps, messages, first-class tool-role results, reasoning summaries, and images.
 - Imports **Codex's current compaction window by default** rather than replaying the whole rollout — see [Why the default is not a full replay](#why-the-default-is-not-a-full-replay).
 - Bounds every single text (default 262,144 characters), keeping head and tail around an explicit marker: one oversized unit is the one shape compaction cannot repair, so it is handled at import time.
 - Admits attached images through the DSH attachment store, so they render in the transcript and reach the model again.
@@ -82,6 +82,12 @@ node bin/import-codex.mjs rollback --manifest /path/to/codex-import-manifests/<r
 - Verifies every converted session with the harness's own validators plus a tool-call pairing check, and **only then** publishes it. Importer-owned two-frame sessions may be refreshed in place; continued, foreign, malformed, or symlinked sessions are left alone.
 - Writes an immutable per-run rollback manifest (plus a latest pointer), so an import can be undone safely even after a later no-op run.
 - Scans rollouts in bounded memory: inventory keeps paths and timestamps only, then conversion loads one conversation at a time. A targeted `--session` scan reads a bounded metadata prefix before deciding whether to read each body.
+
+## Relationship to dsh-tui's `/migrate`
+
+Both importers now share one session identity: `UUIDv5("codex:<conversation id>")`, the deterministic id `dsh-tui migrate codex` uses. The same Codex conversation therefore lands on one DSH session either way. The session source tabs and `/migrate codex` open an existing plugin-imported session instead of creating a duplicate, and a normal `/import-codex` run leaves a session created by `/migrate codex` untouched (pass `--force` to replace it with this richer conversion).
+
+Sessions imported by older releases under the legacy `session-<codex id>` id keep their id and are upgraded in place to the current DSH v4 log format on refresh; rollback restores the previous log. The built-in `/migrate` remains the quick path for other agents and plain uncompressed `.jsonl` rollouts. This plugin covers the Codex-specific gaps: `.jsonl.zst`, paginated rollouts, archived sessions, real image attachments, incremental refresh, audit, and rollback.
 
 ## Re-running is incremental
 
@@ -166,7 +172,7 @@ DSH validates a session log three times, and the weaker checks are not enough �
 
 ## Requirements
 
-- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) with the `dsh-tui` profile installed
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) with the `dsh-tui` profile installed and DSH session format v4 support (`dsh-tui` 0.22+)
 - Node.js 22.19+ (the converter and verifier use Node's native Zstandard API; the DSH ACP runtime requires the same baseline)
 - Codex data under `$CODEX_HOME/sessions` (default `~/.codex/sessions`)
 

@@ -147,17 +147,17 @@ try {
   check('every installed session is a two-frame log with mode 600', () => {
     assert.ok(installed.length > 0)
     for (const dir of installed) {
-      const log = join(dir, 'session.v3.jsonl.zstd')
+      const log = join(dir, 'session.v4.jsonl.zstd')
       assert.equal(statSync(log).mode & 0o777, 0o600, `${log} is not 0600`)
     }
   })
-  const stamps = new Map(installed.map((dir) => [dir, statSync(join(dir, 'session.v3.jsonl.zstd')).mtimeMs]))
+  const stamps = new Map(installed.map((dir) => [dir, statSync(join(dir, 'session.v4.jsonl.zstd')).mtimeMs]))
   const second = await command.handler({ rawInput: selection })
   check('a second identical run changes nothing on disk', () => {
     assert.equal(second.kind, 'success', second.text)
     assert.match(second.text, /already up to date/)
     for (const [dir, mtime] of stamps) {
-      assert.equal(statSync(join(dir, 'session.v3.jsonl.zstd')).mtimeMs, mtime, `${dir} was rewritten`)
+      assert.equal(statSync(join(dir, 'session.v4.jsonl.zstd')).mtimeMs, mtime, `${dir} was rewritten`)
     }
   })
   check('nothing is left alone on a clean install', () => {
@@ -179,7 +179,7 @@ try {
     assert.ok(verified.events > 0)
   })
   check('the real attachment store leaves an image reference in the log', () => {
-    const log = join(installed[0], 'session.v3.jsonl.zstd')
+    const log = join(installed[0], 'session.v4.jsonl.zstd')
     assert.equal(readSessionLog(log).hasImages, true)
     assert.ok(existsSync(store.root), 'attachment store did not create its root')
   })

@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-import",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "DeepSeek Harness plugin: import Codex CLI/Desktop conversations as resumable dsh-tui sessions.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -37,7 +37,8 @@
     "./sync": "./lib/sync.js",
     "./store": "./lib/store.js",
     "./tokens": "./lib/session-tokens.js",
-    "./audit": "./lib/session-audit.js"
+    "./audit": "./lib/session-audit.js",
+    "./session-id": "./lib/session-id.js"
   },
   "files": [
     "lib",

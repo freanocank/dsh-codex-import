@@ -28,9 +28,17 @@ still cannot be continued. Two earlier versions of this importer passed checks
 Never "fix" a rejection by relaxing a check — the harness applies the same rules
 when it lists, resumes, and continues the session.
 
-## DSH session v3 physical format
+## DSH session v4 physical format
 
-Path: `<DSH_HOME>/sessions/<projectKey(cwd)>/<encodeSegment(sessionId)>/session.v3.jsonl.zstd`
+Path: `<DSH_HOME>/sessions/<projectKey(cwd)>/<encodeSegment(sessionId)>/session.v4.jsonl.zstd`
+
+Since 0.4.0 this importer writes the current DSH v4 format and uses the same
+deterministic session id as `dsh-tui migrate codex`:
+`UUIDv5("codex:<Codex conversation root id>")`. Older `session.v3.jsonl.zstd`
+logs from this importer keep their legacy `session-<codex id>` directory id;
+refreshing one writes a v4 log in the same directory and removes the superseded
+v3 generation after keeping a rollback backup. DSH persistence reads the newest
+generation in a session directory.
 
 Encoding (mirror `dsh-session-persistence-jsonl`; do not invent):
 
@@ -71,14 +79,14 @@ session can be classified as importer-owned.
 
 | Event | Notes |
 | --- | --- |
-| `session` (header) | `{type, version: 3, id, createdAt, cwd, isSeeded, delegationDepth}`; `id` conventionally `session-<uuid>` |
+| `session` (header) | `{type, version: 4, id, createdAt, cwd, isSeeded, delegationDepth, agentPreset?}`; `id` is the shared `migrate` UUIDv5 for new imports, or the legacy `session-<codex id>` for an upgraded old session |
 | `permission/preset`, `sandbox/mode`, `approval/policy` | Emitted once up front; informational |
 | `turn/start` / `turn/end` | `data: {turn}`; end carries `data.reason.kind` (`completed`, `interrupted`) |
 | `step/start` / `step/end` | `data: {turn, step}`; one step = one model invocation |
 | `user/message` | `surfaceOp: "append"`; `data.id` required; carries **no** `turn`/`step` |
 | `assistant/message` | `surfaceOp: "append"`; `data.message.id` required; `data` also carries `turn`, `step`, `stream: []` |
 | `tool/call` | `data: {turn, step, callId, name, arguments}`; `arguments` is a JSON **string** |
-| `tool/result` | `surfaceOp: "append"`; `data.message` needs `id`, `role: "user"`, `source.kind: "tool"`, content `{type:"tool-result", toolCallId, content:[{type:"text",text}], isError}`; top-level `sourceEventSeqs: [<seq of the tool/call>]` |
+| `tool/result` | `surfaceOp: "append"`; `data.message` is a first-class tool-role message: `{id, role: "tool", source: {kind: "tool", callId}, toolCallId, content: [{type:"text",text}], isError}` (v4 removed the v3 `role: "user"` + `tool-result` wrapper); top-level `sourceEventSeqs: [<seq of the tool/call>]` |
 
 Surface-eligible types requiring `surfaceOp` — exactly these four:
 `system/message`, `user/message`, `assistant/message`, `tool/result`.
@@ -126,6 +134,22 @@ before closing that step the converter appends a deterministic error result,
 `[Codex import: the tool call was recorded without an output]`, and counts the
 repair as well. This keeps the provider's tool-call balance closed at the end of
 the imported history.
+
+## Session identity and `/migrate` interoperability
+
+`lib/session-id.js` owns the session id and generation filename rules. New
+conversations use `migrationUuid("codex:" + sourceId)` with the same UUIDv5
+namespace as `@deepseek-harness-tui/dsh-tui`'s `src/dsh-adapter/migrate/uuid.ts`.
+This means:
+
+- `/migrate codex` and the session-source tabs open an existing plugin-imported
+  session by id instead of creating a duplicate.
+- If `/migrate codex` already imported a conversation, its id is occupied by a
+  session this importer does not own; a normal import leaves it untouched and
+  suggests `--force` for replacing it with this richer conversion.
+- An older plugin session stored under `session-<codex id>` keeps that legacy
+  id (detected from the live sessions root) so `/resume` and workspace state
+  stay valid.
 
 ## Codex rollout inventory
 
